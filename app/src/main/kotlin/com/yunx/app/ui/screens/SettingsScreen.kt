@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -40,7 +39,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VolunteerActivism
+
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -76,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import com.yunx.app.data.backup.AuthBackupManager
 import com.yunx.app.data.backup.AuthCrypto
 import com.yunx.app.data.download.DownloadSaver
-import com.yunx.app.data.network.HttpClients
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.data.update.UpdateChecker
 import com.yunx.app.ui.SnackbarController
@@ -98,8 +96,6 @@ fun SettingsScreen(
     downloadThreads: Int,
     onThreadsChange: (Int) -> Unit,
     onThemeClick: () -> Unit,
-    onAboutClick: () -> Unit,
-    onSupportClick: () -> Unit,
     backupManager: AuthBackupManager,
     /** 用应用内置下载器下载更新 APK（URL + 文件名），由 MainScreen 注入 DownloadManager */
     onDownloadUpdateApk: (url: String, fileName: String) -> Unit,
@@ -122,10 +118,6 @@ fun SettingsScreen(
     // 下载保存目录（SAF）：本地状态驱动 UI 刷新，同时同步 SharedPreferences
     val settingsRepo = remember { SettingsRepository(context) }
     var downloadDirUri by remember { mutableStateOf(settingsRepo.downloadDirUri) }
-    // 隐藏开发调试：忽略 SSL 证书（抓包用，长按「关于云析」打开菜单）
-    var ignoreSsl by remember { mutableStateOf(settingsRepo.ignoreSslCert) }
-    var showDevMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { ignoreSsl = settingsRepo.ignoreSslCert }
     // 网络与下载策略（本地状态驱动 UI，同时同步 SharedPreferences）
     var maxConcurrent by remember { mutableStateOf(settingsRepo.maxConcurrentDownloads) }
     var speedLimitBps by remember { mutableStateOf(settingsRepo.downloadSpeedLimit) }
@@ -373,22 +365,6 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        SectionLabel("关于")
-        SettingsItem(
-            icon = Icons.Outlined.Info,
-            title = "关于云析",
-            description = "版本信息、支持平台与技术说明",
-            onClick = onAboutClick,
-            onLongClick = { showDevMenu = true } // 长按打开隐藏开发调试菜单
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsItem(
-            icon = Icons.Outlined.VolunteerActivism,
-            title = "支持开发",
-            description = "微信扫码捐赠，支持项目持续维护",
-            onClick = onSupportClick
-        )
     }
 
     // 导出日志方式选择弹窗
@@ -452,79 +428,6 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLogDialog = false }) { Text("取消") }
-            }
-        )
-    }
-
-    // 隐藏开发调试菜单（长按「关于云析」打开）：忽略 SSL 证书（抓包调试用）
-    if (showDevMenu) {
-        AlertDialog(
-            onDismissRequest = { showDevMenu = false },
-            title = { Text("开发调试") },
-            text = {
-                Column {
-                    val toggleIgnoreSsl = {
-                        ignoreSsl = !ignoreSsl
-                        settingsRepo.ignoreSslCert = ignoreSsl
-                        HttpClients.ignoreSsl = ignoreSsl
-                        SnackbarController.show(
-                            if (ignoreSsl) "已忽略 SSL 证书校验（抓包模式）" else "已恢复 SSL 证书校验"
-                        )
-                    }
-                    val rowShape = MaterialTheme.shapes.medium
-                    val rowInteraction = remember { MutableInteractionSource() }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .combinedClickable(
-                                interactionSource = rowInteraction,
-                                indication = ripple(bounded = true),
-                                onClick = toggleIgnoreSsl
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "忽略 SSL 证书",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (ignoreSsl) "已开启：所有网络请求不校验证书（抓包用）" else "已关闭：正常校验证书",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(checked = ignoreSsl, onCheckedChange = { toggleIgnoreSsl() })
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "开启后所有 API 与下载请求将忽略 SSL 证书校验，便于配合抓包调试。请勿在日常使用中开启，存在中间人攻击风险。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = {
-                            showDevMenu = false
-                            // 调试用途：直接弹出更新弹窗（不判断是否已是最新版），预览弹窗 UI
-                            scope.launch {
-                                val release = runCatching { UpdateChecker.fetchLatestRelease() }.getOrNull()
-                                updateRelease = release ?: UpdateChecker.Release(
-                                    tagName = "v1.2.4（预览）",
-                                    body = "这是调试预览弹窗，用于查看更新弹窗 UI（含镜像站下载按钮）。",
-                                    assets = emptyList(),
-                                    publishedAt = ""
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("显示检查更新弹窗") }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDevMenu = false }) { Text("关闭") }
             }
         )
     }
